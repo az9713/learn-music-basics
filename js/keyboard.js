@@ -51,9 +51,15 @@ export function mountKeyboard(container, options = {}) {
     return spelling ? labelMidi(midi, spelling) : label(midi, 'sharp');
   }
 
+  function visibleLabel(midi, computerKey) {
+    const note = noteName(midi);
+    const letter = computerKey ? computerKey.toUpperCase() : '';
+    if (!letter) return note;
+    return isWhite(midi) ? `${letter} ${note}` : `${note} ${letter}`;
+  }
+
   function ariaFor(midi, computerKey) {
-    const bits = [noteName(midi).replace('♯', ' sharp').replace('♭', ' flat')];
-    if (computerKey) bits.push(`computer key ${computerKey.toUpperCase()}`);
+    const bits = [visibleLabel(midi, computerKey)];
     if (spelling && spelling.byPc && spelling.byPc.has(pcOf(midi))) {
       bits.push(highlightName ? `in ${highlightName}` : 'highlighted');
       if (spelling.rootPc === pcOf(midi)) bits.push('home note');
@@ -132,7 +138,7 @@ export function mountKeyboard(container, options = {}) {
         while (!isWhite(probe)) probe -= 1;
         return whites.indexOf(probe);
       })();
-      const width = (0.64 / whites.length) * 100;
+      const width = (0.78 / whites.length) * 100;
       const left = ((leftWhite + 1) / whites.length) * 100 - width / 2;
       const key = makeKey(midi, 'black', computerKey);
       key.style.left = `${left}%`;
@@ -155,11 +161,9 @@ export function mountKeyboard(container, options = {}) {
     const kbd = document.createElement('kbd');
     kbd.textContent = computerKey ? computerKey.toUpperCase() : '';
     if (!computerKey) kbd.hidden = true;
-    if (kind === 'white') {
-      key.append(kbd, name);
-    } else {
-      key.append(name, kbd);
-    }
+    const gap = document.createTextNode(computerKey ? ' ' : '');
+    if (kind === 'white') key.append(kbd, gap, name);
+    else key.append(name, gap, kbd);
     key.addEventListener('pointerdown', (event) => {
       if (event.pointerType === 'mouse' && event.button !== 0) return;
       event.preventDefault();

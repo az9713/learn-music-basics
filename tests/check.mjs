@@ -4,17 +4,32 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { lessons } from '../js/lessons.js';
-import { assertFacts, assertQuestion, gradeQuiz, gradeRhythm, scaleNameList } from '../js/theory.js';
+import { assertFacts, assertQuestion, formatSpelled, gradeQuiz, gradeRhythm, indefiniteArticle, scaleNameList, spellIntervalUpper } from '../js/theory.js';
+import { sanitize } from '../js/storage.js';
 import { demoNames } from '../js/demos.js';
 import { makeChallenge, RHYTHM_BANK } from '../js/challenges.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const ARTIFACTS = '/opt/cursor/artifacts';
+const ARTIFACTS = process.env.NIGHTSTAFF_ARTIFACTS
+  ? path.resolve(process.env.NIGHTSTAFF_ARTIFACTS)
+  : path.join(ROOT, 'test-artifacts');
 const unitOnly = process.argv.includes('--unit-only');
 
 const failures = [];
 function check(cond, message) {
   if (!cond) failures.push(message);
+}
+
+function channel(hex, index) {
+  const value = parseInt(hex.slice(1 + index * 2, 3 + index * 2), 16) / 255;
+  return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+}
+
+function contrast(hexA, hexB) {
+  const lum = (hex) => 0.2126 * channel(hex, 0) + 0.7152 * channel(hex, 1) + 0.0722 * channel(hex, 2);
+  const hi = Math.max(lum(hexA), lum(hexB));
+  const lo = Math.min(lum(hexA), lum(hexB));
+  return (hi + 0.05) / (lo + 0.05);
 }
 
 function seq(values) {
@@ -42,6 +57,26 @@ function runUnit() {
   check(scaleNameList('G', 'major') === 'G A B C D E F♯ G', 'G major names');
   check(scaleNameList('F', 'major') === 'F G A B♭ C D E F', 'F major names');
   check(scaleNameList('Bb', 'major').startsWith('B♭'), 'Bb major names');
+
+  const minorThird = spellIntervalUpper(60, 3);
+  check(formatSpelled(minorThird.letter, minorThird.acc, minorThird.octave) === 'E♭4', 'minor third spelling');
+  const octave = spellIntervalUpper(60, 12);
+  check(formatSpelled(octave.letter, octave.acc, octave.octave) === 'C5', 'octave spelling');
+  check(indefiniteArticle('Octave') === 'an' && indefiniteArticle('octave') === 'an', 'article an');
+  check(indefiniteArticle('Major 2nd') === 'a' && indefiniteArticle('Perfect 5th') === 'a', 'article a');
+  const failed = sanitize({ lessons: { 2: { completed: true, best: 0, last: 0, attempts: 1 } } });
+  check(failed.lessons['2'].completed === false && failed.lessons['2'].best === 0, 'below 50% is not finished');
+  const passed = sanitize({ lessons: { 2: { completed: false, best: 50, last: 50, attempts: 1 } } });
+  check(passed.lessons['2'].completed === true, '50% is finished');
+  const lightBlock = requireText('css/styles.css').split('[data-theme="light"]')[1].split('}')[0];
+  const copper = (lightBlock.match(/--copper:\s*(#[0-9a-fA-F]{6})/) || [])[1];
+  const onCopper = (lightBlock.match(/--on-copper:\s*(#[0-9a-fA-F]{6})/) || [])[1];
+  const ink = (lightBlock.match(/--ink:\s*(#[0-9a-fA-F]{6})/) || [])[1];
+  const panel = (lightBlock.match(/--panel:\s*(#[0-9a-fA-F]{6})/) || [])[1];
+  check(contrast(copper, ink) >= 4.5, `brand contrast ${contrast(copper, ink)}`);
+  check(contrast(copper, panel) >= 4.5, `lesson number contrast ${contrast(copper, panel)}`);
+  check(contrast(onCopper, copper) >= 4.5, `button contrast ${contrast(onCopper, copper)}`);
+  check(requireText('css/styles.css').includes('--copper: #e0a06a'), 'dark copper unchanged');
 
   const notes = makeChallenge('notes', 1, seq([0]));
   check(notes.midi === 60 && notes.ref === 60, 'notes challenge');
@@ -153,6 +188,7 @@ async function openRoute(page, base, hash) {
 }
 
 async function exercise(page, base, shots) {
+  const evidence = base.includes('learn-music-basics');
   const routes = [
     ['#/', 'home', 'Your path'],
     ...lessons.map((lesson) => [`#/lesson/${lesson.id}`, `lesson-${lesson.id}`, lesson.title]),
@@ -181,6 +217,39 @@ async function exercise(page, base, shots) {
   check(ink === '#1a2332', `ink token ${ink}`);
   if (shots) await shot(page, 'home-desktop.png');
 
+  await openRoute(page, base, '#/lesson/2');
+  await page.locator('[data-skip-link]').focus();
+  await page.keyboard.press('Enter');
+  const skip = await page.evaluate(() => ({
+    view: document.querySelector('main').dataset.view,
+    hash: location.hash,
+    active: document.activeElement && document.activeElement.id,
+    title: document.querySelector('h1').textContent,
+  }));
+  check(skip.view === 'lesson-2' && skip.hash === '#/lesson/2', `skip link left the lesson: ${JSON.stringify(skip)}`);
+  check(skip.active === 'main', `skip link focus ${skip.active}`);
+  check(skip.title === 'Octaves', 'skip link kept the lesson title');
+  if (evidence) await shot(page, 'item01-skip-link.png');
+
+  await openRoute(page, base, '#/lesson/1/2');
+  check(await page.evaluate(() => document.querySelector('main').dataset.view) === 'missing', 'extra lesson segment');
+  check((await page.textContent('h1')) === 'That page is not on the path', 'extra segment title');
+  if (evidence) await shot(page, 'item12-extra-segment.png');
+  await openRoute(page, base, '#/lesson/01');
+  check(await page.evaluate(() => document.querySelector('main').dataset.view) === 'missing', 'padded lesson id');
+
+  await openRoute(page, base, '#/lesson/5');
+  const staffRoles = await page.evaluate(() => {
+    const staff = document.querySelector('.staff');
+    return {
+      role: staff && staff.getAttribute('role'),
+      hidden: staff && staff.getAttribute('aria-hidden'),
+      buttons: staff ? staff.querySelectorAll('[role="button"]').length : 0,
+    };
+  });
+  check(staffRoles.role === 'group' && staffRoles.hidden !== 'true' && staffRoles.buttons > 0, `staff semantics ${JSON.stringify(staffRoles)}`);
+  if (evidence) await writeFile(path.join(ARTIFACTS, 'item07-staff-roles.json'), `${JSON.stringify(staffRoles, null, 2)}\n`);
+
   await openRoute(page, base, '#/keyboard');
   await page.evaluate(() => { if (document.activeElement) document.activeElement.blur(); });
   await page.keyboard.down('a');
@@ -198,6 +267,18 @@ async function exercise(page, base, shots) {
   await page.waitForSelector('[data-midi="66"][data-highlighted="true"]');
   check(await page.getAttribute('[data-midi="65"]', 'data-highlighted') === null, 'F4 should stay outside G major');
   check(await page.getAttribute('[data-midi="67"]', 'data-root') === 'true', 'G4 should be the scale root');
+  const keyName = await page.evaluate(() => {
+    const key = document.querySelector('[data-midi="48"]');
+    return { aria: key.getAttribute('aria-label'), text: key.textContent };
+  });
+  check(keyName.aria.startsWith(keyName.text.trim()), `aria label ${keyName.aria} should contain ${keyName.text.trim()}`);
+  if (evidence) {
+    const labels = await page.locator('.key').evaluateAll((nodes) => nodes.map((node) => ({
+      text: node.textContent,
+      aria: node.getAttribute('aria-label'),
+    })));
+    await writeFile(path.join(ARTIFACTS, 'item08-key-labels.json'), `${JSON.stringify(labels, null, 2)}\n`);
+  }
   const summary = await page.textContent('[data-testid="highlight-summary"]');
   check(summary.includes('G major'), 'highlight summary');
   if (shots) await shot(page, 'keyboard-scale.png');
@@ -213,6 +294,8 @@ async function exercise(page, base, shots) {
   await page.locator(`[data-testid="choice"][data-choice="${wrong}"]`).click();
   await page.waitForSelector('[data-testid="quiz-feedback"]');
   check((await page.textContent('[data-testid="quiz-feedback"]')).startsWith('Not yet.'), 'wrong answer feedback');
+  await page.waitForFunction(() => document.activeElement && document.activeElement.dataset.testid === 'quiz-feedback');
+  check(await page.evaluate(() => document.activeElement.dataset.testid) === 'quiz-feedback', 'focus stays on quiz feedback');
   await page.locator('[data-testid="quiz-next"]').click();
   for (let index = 1; index < quiz.length; index += 1) {
     await page.locator(`[data-testid="choice"][data-choice="${quiz[index].answer}"]`).click();
@@ -230,6 +313,20 @@ async function exercise(page, base, shots) {
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.waitForSelector('[data-testid="view-ready"]');
   check((await page.textContent('[data-testid="lesson-status-1"]')).includes('Finished · best 100%'), 'score survived reload');
+
+  await openRoute(page, base, '#/lesson/2');
+  for (const question of lessons[1].quiz) {
+    const miss = question.choices.findIndex((_, index) => index !== question.answer);
+    await page.locator(`[data-testid="choice"][data-choice="${miss}"]`).click();
+    if (await page.locator('[data-testid="quiz-next"]').count()) {
+      await page.locator('[data-testid="quiz-next"]').click();
+    }
+  }
+  check((await page.textContent('[data-testid="quiz-score"]')).includes('0 of 4'), 'zero score');
+  await openRoute(page, base, '#/');
+  check((await page.textContent('[data-testid="lesson-status-2"]')) === 'Tried · best 0%', 'low score is tried, not finished');
+  check((await page.textContent('[data-testid="progress-count"]')) === '1 of 14 lessons finished', 'unfinished lesson is not counted');
+  if (evidence) await shot(page, 'item11-tried-score.png');
 
   await openRoute(page, base, '#/lesson/7');
   const staffAnswer = lessons[6].quiz[0].answer;
@@ -263,17 +360,39 @@ async function exercise(page, base, shots) {
   await page.locator('[data-testid="ear-start"]').click();
   await page.waitForSelector('[data-testid="ear-choice"]');
   const intervalName = await page.evaluate(() => window.nightstaff.getChallenge().name);
+  check(await page.locator('[data-highlighted="true"]').count() === 0, 'interval highlighted before the answer');
+  const intervalLabels = await page.locator('.key').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('aria-label') || ''));
+  check(intervalLabels.every((label) => !label.includes(intervalName)), `interval name leaked: ${intervalName}`);
   await page.locator(`[data-testid="ear-choice"][data-value="${intervalName}"]`).click();
   await page.waitForSelector('.feedback.is-good');
+  const intervalFeedback = await page.textContent('[data-testid="feedback"]');
+  const intervalArticle = /^[aeiou]/i.test(intervalName) ? 'an' : 'a';
+  check(intervalFeedback.includes(`${intervalArticle} ${intervalName}`), `interval grammar ${intervalFeedback}`);
+  check(await page.locator('[data-highlighted="true"]').count() > 0, 'interval reveals after the answer');
   if (shots) await shot(page, 'ear-intervals.png');
 
   await openRoute(page, base, '#/ear/chords');
   await page.locator('[data-testid="ear-start"]').click();
   await page.waitForSelector('[data-testid="ear-choice"]');
   const quality = await page.evaluate(() => window.nightstaff.getChallenge().quality);
+  check(await page.locator('[data-highlighted="true"]').count() === 0, 'chord highlighted before the answer');
+  const chordLabels = await page.locator('.key').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('aria-label') || ''));
+  check(chordLabels.every((label) => !/\bmajor\b|\bminor\b/i.test(label)), 'chord quality leaked into key names');
+  if (evidence) await shot(page, 'item02-chords-before-answer.png');
   await page.locator(`[data-testid="ear-choice"][data-value="${quality}"]`).click();
   await page.waitForSelector('.feedback.is-good');
+  check(await page.locator('[data-highlighted="true"]').count() > 0, 'chord reveals after the answer');
   if (shots) await shot(page, 'ear-chords.png');
+
+  await openRoute(page, base, '#/lesson/12');
+  await page.locator('#interval-kind').selectOption('3');
+  const minorCaption = await page.textContent('[data-testid="demo-caption"]');
+  check(minorCaption.includes('E♭4') && minorCaption.includes('a minor 3rd'), `minor third caption ${minorCaption}`);
+  check(!minorCaption.includes('D♯') && !minorCaption.includes('D#'), 'minor third used a sharp spelling');
+  await page.locator('#interval-kind').selectOption('12');
+  const octaveCaption = await page.textContent('[data-testid="demo-caption"]');
+  check(octaveCaption.includes('is an octave'), `octave caption ${octaveCaption}`);
+  if (evidence) await shot(page, 'item04-interval-spelling.png');
 
   await openRoute(page, base, '#/ear/rhythm');
   await page.locator('[data-testid="ear-start"]').click();
@@ -310,6 +429,34 @@ async function exercise(page, base, shots) {
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.waitForSelector('[data-testid="view-ready"]');
   check(await page.evaluate(() => document.documentElement.dataset.theme) === 'light', 'theme survived reload');
+}
+
+async function labelsFit(page) {
+  return page.evaluate(() => [...document.querySelectorAll('.key.black')].every((key) => {
+    const name = key.querySelector('.key-name');
+    if (!name || !name.textContent) return false;
+    const keyBox = key.getBoundingClientRect();
+    const nameBox = name.getBoundingClientRect();
+    return nameBox.width > 2
+      && nameBox.left >= keyBox.left - 1
+      && nameBox.right <= keyBox.right + 1
+      && nameBox.top >= keyBox.top - 1
+      && nameBox.bottom <= keyBox.bottom + 1;
+  }));
+}
+
+async function runAxe(page) {
+  const axePath = process.env.AXE_PATH || '/tmp/axe/node_modules/axe-core/axe.min.js';
+  if (!existsSync(axePath)) {
+    check(false, `axe-core missing at ${axePath}`);
+    return [{ id: 'axe-missing' }];
+  }
+  await page.addScriptTag({ path: axePath });
+  const result = await page.evaluate(async () => window.axe.run(document, {
+    resultTypes: ['violations'],
+    runOnly: { type: 'rule', values: ['color-contrast', 'nested-interactive', 'label-content-name-mismatch'] },
+  }));
+  return result.violations;
 }
 
 async function runBrowser(port) {
@@ -351,12 +498,66 @@ async function runBrowser(port) {
   const subPage = await watch(nested, 'subpath');
   await exercise(subPage, sub, false);
   await openRoute(subPage, sub, '#/');
+  if (await subPage.evaluate(() => document.documentElement.dataset.theme) !== 'light') {
+    await subPage.locator('[data-testid="theme-toggle"]').click();
+    await subPage.waitForFunction(() => document.documentElement.dataset.theme === 'light');
+  }
+  const lightCopper = await subPage.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--copper').trim());
+  check(lightCopper === '#9f5927', `computed light copper ${lightCopper}`);
+  const axePages = [{ hash: '#/', name: 'home' }];
+  for (const hash of ['#/lesson/5', '#/lesson/6', '#/keyboard']) axePages.push({ hash, name: hash });
+  const axeViolations = [];
+  for (const item of axePages) {
+    await openRoute(subPage, sub, item.hash);
+    const found = await runAxe(subPage);
+    found.forEach((violation) => axeViolations.push({ page: item.name, ...violation }));
+  }
+  await writeFile(path.join(ARTIFACTS, 'item03-axe-light.json'), `${JSON.stringify(axeViolations, null, 2)}\n`);
+  check(axeViolations.length === 0, `axe light: ${axeViolations.map((item) => `${item.page} ${item.id}`).join(', ')}`);
+  await openRoute(subPage, sub, '#/');
+  await shot(subPage, 'item03-light-home-1280.png');
+  for (const theme of ['dark', 'light']) {
+    if (await subPage.evaluate(() => document.documentElement.dataset.theme) !== theme) {
+      await subPage.locator('[data-testid="theme-toggle"]').click();
+      await subPage.waitForFunction((value) => document.documentElement.dataset.theme === value, theme);
+    }
+    for (const hash of ['#/', '#/lesson/5', '#/lesson/11', '#/keyboard', '#/ear/chords']) {
+      await openRoute(subPage, sub, hash);
+      check(await subPage.evaluate(() => document.documentElement.dataset.theme) === theme, `1280 ${theme} ${hash}`);
+    }
+  }
+  await openRoute(subPage, sub, '#/');
   if (await subPage.evaluate(() => document.documentElement.dataset.theme) === 'light') {
     await subPage.locator('[data-testid="theme-toggle"]').click();
     await subPage.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
   }
   await shot(subPage, 'subpath-home.png');
   await nested.close();
+
+  const phoneSub = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true });
+  const phoneSubPage = await watch(phoneSub, 'phone-subpath');
+  await openRoute(phoneSubPage, sub, '#/');
+  for (const theme of ['dark', 'light']) {
+    if (await phoneSubPage.evaluate(() => document.documentElement.dataset.theme) !== theme) {
+      await phoneSubPage.locator('[data-testid="theme-toggle"]').click();
+      await phoneSubPage.waitForFunction((value) => document.documentElement.dataset.theme === value, theme);
+    }
+    await openRoute(phoneSubPage, sub, '#/');
+    check(await phoneSubPage.evaluate(() => document.documentElement.dataset.theme) === theme, `390 ${theme} home`);
+    await openRoute(phoneSubPage, sub, '#/keyboard');
+    if (theme === 'light') await shot(phoneSubPage, 'item03-light-keyboard-390.png');
+    await openRoute(phoneSubPage, sub, '#/lesson/11');
+  }
+  await phoneSubPage.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+  await openRoute(phoneSubPage, sub, '#/keyboard');
+  await phoneSubPage.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+  check(await labelsFit(phoneSubPage), 'black key names clip at 200% on the keyboard');
+  await shot(phoneSubPage, 'item05-zoom200-390.png');
+  await openRoute(phoneSubPage, sub, '#/lesson/11');
+  await phoneSubPage.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+  check(await labelsFit(phoneSubPage), 'black key names clip in lesson 11 at 200%');
+  await shot(phoneSubPage, 'item05-zoom200-lesson11-390.png');
+  await phoneSub.close();
   await browser.close();
 
   logs.forEach((line) => check(false, line));

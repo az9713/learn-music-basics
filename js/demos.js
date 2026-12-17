@@ -4,6 +4,7 @@ import { mountStaff, staffDescription } from './staff.js';
 import {
   chordSpellings,
   formatSpelled,
+  indefiniteArticle,
   isWhite,
   label,
   MAJOR_STEPS,
@@ -11,6 +12,7 @@ import {
   prettyKey,
   scaleNameList,
   scaleSpellings,
+  spellIntervalUpper,
   spellMidi,
   spellScaleFrom,
   triadLabel,
@@ -540,10 +542,20 @@ function intervals(container, api) {
   container.replaceChildren(root);
   const keyboard = mountKeyboard(board, { audio: api.audio, startMidi: 48, computer: false });
   function paint() {
-    const to = from + semi;
+    const upper = spellIntervalUpper(from, semi);
+    const lower = spellMidi(from, 'sharp');
     const name = names.find(([value]) => value === semi)?.[1] || '';
-    keyboard.setHighlight(pairSpelling([from, to], 'sharp', from), name);
-    status.textContent = `${label(from)} up to ${label(to)} is a ${name.toLowerCase()}. ${semi} half steps.`;
+    keyboard.setHighlight({
+      byPc: new Map([
+        [pcOf(from), lower],
+        [pcOf(upper.midi), upper],
+      ]),
+      prefer: upper.acc < 0 ? 'flat' : 'sharp',
+      rootPc: pcOf(from),
+    }, name);
+    const upperName = formatSpelled(upper.letter, upper.acc, upper.octave);
+    const pretty = name.toLowerCase();
+    status.textContent = `${label(from)} up to ${upperName} is ${indefiniteArticle(pretty)} ${pretty}. ${semi} half steps.`;
   }
   function play(together) {
     api.audio.unlock();

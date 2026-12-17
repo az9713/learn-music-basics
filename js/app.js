@@ -94,23 +94,32 @@ function boot() {
   document.getElementById('theme-btn').addEventListener('click', () => {
     applyTheme(progress.theme === 'light' ? 'dark' : 'light');
   });
+  document.querySelector('[data-skip-link]').addEventListener('click', (event) => {
+    event.preventDefault();
+    main.focus();
+  });
   audio.subscribe(updateSound);
   applyTheme(progress.theme);
   updateSound(audio.state());
 
   function parseRoute() {
-    const raw = (location.hash || '#/').replace(/^#/, '');
+    const hash = location.hash || '#/';
+    if (hash !== '#' && hash !== '#/' && !hash.startsWith('#/')) return { name: 'ignore' };
+    const raw = hash.replace(/^#/, '');
     const path = raw.startsWith('/') ? raw : `/${raw}`;
     const parts = path.split('/').filter(Boolean);
     if (parts.length === 0) return { name: 'home' };
-    if (parts[0] === 'lesson' && parts[1]) {
-      const id = Number(parts[1]);
-      if (lessonById(id)) return { name: 'lesson', id };
+    if (parts[0] === 'lesson') {
+      if (parts.length === 2 && /^(?:[1-9]|1[0-4])$/.test(parts[1])) {
+        return { name: 'lesson', id: Number(parts[1]) };
+      }
       return { name: 'missing' };
     }
-    if (parts[0] === 'ear' && !parts[1]) return { name: 'ear' };
-    if (parts[0] === 'ear' && EAR_KINDS.includes(parts[1]) && !parts[2]) return { name: 'ear-ex', kind: parts[1] };
-    if (parts[0] === 'keyboard' && !parts[1]) return { name: 'keyboard' };
+    if (parts[0] === 'ear' && parts.length === 1) return { name: 'ear' };
+    if (parts[0] === 'ear' && parts.length === 2 && EAR_KINDS.includes(parts[1])) {
+      return { name: 'ear-ex', kind: parts[1] };
+    }
+    if (parts[0] === 'keyboard' && parts.length === 1) return { name: 'keyboard' };
     return { name: 'missing' };
   }
 
@@ -147,7 +156,11 @@ function boot() {
     const list = el('ol', { class: 'lesson-list' });
     lessons.forEach((lesson) => {
       const row = progress.lessons[String(lesson.id)];
-      const status = row?.completed ? `Finished · best ${row.best}%` : 'Not started';
+      const status = !row || !row.attempts
+        ? 'Not started'
+        : row.completed
+          ? `Finished · best ${row.best}%`
+          : `Tried · best ${row.best}%`;
       list.append(el('li', {}, [
         el('a', {
           class: `lesson-row${current && current.id === lesson.id ? ' is-current' : ''}${row?.completed ? ' is-done' : ''}`,
@@ -360,29 +373,33 @@ function boot() {
   }
 
   function render() {
+    const route = parseRoute();
+    if (route.name === 'ignore') {
+      if (main.dataset.view) return;
+    }
+    const shown = route.name === 'ignore' ? { name: 'home' } : route;
     cleanup();
     cleanup = () => {};
     audio.stopAll();
-    const route = parseRoute();
-    if (route.name !== 'home') confirmReset = false;
+    if (shown.name !== 'home') confirmReset = false;
     main.replaceChildren();
     delete main.dataset.testid;
-    markNav(route);
-    if (route.name === 'home') {
+    markNav(shown);
+    if (shown.name === 'home') {
       main.dataset.view = 'home';
       cleanup = renderHome();
-    } else if (route.name === 'lesson') {
-      main.dataset.view = `lesson-${route.id}`;
-      cleanup = renderLesson(route.id);
-    } else if (route.name === 'ear') {
+    } else if (shown.name === 'lesson') {
+      main.dataset.view = `lesson-${shown.id}`;
+      cleanup = renderLesson(shown.id);
+    } else if (shown.name === 'ear') {
       main.dataset.view = 'ear';
       renderEarHub(main, progress);
       document.title = 'Ear training · Nightstaff';
-    } else if (route.name === 'ear-ex') {
-      main.dataset.view = `ear-${route.kind}`;
-      cleanup = renderEarExercise(main, route.kind, progress, audio, debug);
+    } else if (shown.name === 'ear-ex') {
+      main.dataset.view = `ear-${shown.kind}`;
+      cleanup = renderEarExercise(main, shown.kind, progress, audio, debug);
       document.title = 'Ear training · Nightstaff';
-    } else if (route.name === 'keyboard') {
+    } else if (shown.name === 'keyboard') {
       main.dataset.view = 'keyboard';
       cleanup = renderKeyboard();
     } else {
@@ -398,7 +415,11 @@ function boot() {
     focusTitle();
   }
 
-  window.addEventListener('hashchange', render);
+  window.addEventListener('hashchange', () => {
+    const hash = location.hash || '';
+    if (hash && hash !== '#' && !hash.startsWith('#/')) return;
+    render();
+  });
   if (!location.hash) location.hash = '#/';
   else render();
 }

@@ -2,7 +2,7 @@ import { makeChallenge, BEAT_SECONDS } from './challenges.js';
 import { el } from './dom.js';
 import { mountKeyboard } from './keyboard.js';
 import { recordEar, setLevel } from './storage.js';
-import { chordSpellings, gradeRhythm, label, spellMidi } from './theory.js';
+import { chordSpellings, gradeRhythm, indefiniteArticle, label, spellIntervalUpper, spellMidi } from './theory.js';
 
 const COPY = {
   notes: {
@@ -223,10 +223,14 @@ export function renderEarExercise(main, kind, progress, audio, debug) {
     stage.replaceChildren(el('p', { text: 'Pick the interval you heard.' }), board, choiceRow);
     const keyboard = mountKeyboard(board, { audio, startMidi: 48, computer: false });
     function highlight() {
-      const notes = [challenge.from, challenge.to].map((midi) => spellMidi(midi, 'sharp'));
+      const upper = spellIntervalUpper(challenge.from, challenge.semi);
+      const lower = spellMidi(challenge.from, 'sharp');
       keyboard.setHighlight({
-        byPc: new Map(notes.map((note) => [((note.midi % 12) + 12) % 12, note])),
-        prefer: 'sharp',
+        byPc: new Map([
+          [((challenge.from % 12) + 12) % 12, lower],
+          [((upper.midi % 12) + 12) % 12, upper],
+        ]),
+        prefer: upper.acc < 0 ? 'flat' : 'sharp',
         rootPc: ((challenge.from % 12) + 12) % 12,
       }, challenge.name);
     }
@@ -239,7 +243,6 @@ export function renderEarExercise(main, kind, progress, audio, debug) {
         audio.play(challenge.from, { duration: 0.5 });
         audio.play(challenge.to, { when: 0.55, duration: 0.6 });
       }
-      highlight();
     }
     challenge.choices.forEach((name) => {
       choiceRow.append(el('button', {
@@ -249,7 +252,9 @@ export function renderEarExercise(main, kind, progress, audio, debug) {
         dataset: { testid: 'ear-choice', value: name },
         on: { click: () => {
           const ok = name === challenge.name;
-          grade(ok, ok ? `Yes. That was a ${challenge.name}.` : `Not yet. That was a ${challenge.name}.`);
+          const article = indefiniteArticle(challenge.name);
+          grade(ok, ok ? `Yes. That was ${article} ${challenge.name}.` : `Not yet. That was ${article} ${challenge.name}.`);
+          highlight();
           choiceRow.querySelectorAll('button').forEach((button) => {
             button.disabled = true;
             if (button.dataset.value === challenge.name) button.classList.add('is-correct');
@@ -280,10 +285,14 @@ export function renderEarExercise(main, kind, progress, audio, debug) {
       else notes.forEach((note) => audio.play(note.midi, { when, duration: 1.05 }));
       return notes;
     }
-    function showMystery() {
+    let revealed = false;
+    function playMystery() {
+      playChord(challenge.tonic, challenge.quality, challenge.rolled);
+    }
+    function revealChord() {
+      revealed = true;
       const spelling = chordSpellings(challenge.tonic, challenge.quality);
       keyboard.setHighlight(spelling, `${challenge.tonic} ${challenge.quality}`);
-      playChord(challenge.tonic, challenge.quality, challenge.rolled);
     }
     ['major', 'minor'].forEach((quality) => {
       const pretty = quality === 'major' ? 'Major' : 'Minor';
@@ -296,6 +305,7 @@ export function renderEarExercise(main, kind, progress, audio, debug) {
           const ok = quality === challenge.quality;
           const prettyAnswer = challenge.quality === 'major' ? 'major' : 'minor';
           grade(ok, ok ? `Yes. That chord was ${prettyAnswer}.` : `Not yet. That chord was ${prettyAnswer}.`);
+          revealChord();
           choiceRow.querySelectorAll('button').forEach((button) => {
             button.disabled = true;
             if (button.dataset.value === challenge.quality) button.classList.add('is-correct');
@@ -308,9 +318,12 @@ export function renderEarExercise(main, kind, progress, audio, debug) {
     actions.replaceChildren(
       button('Hear C major', () => playChord('C', 'major', false)),
       button('Hear C minor', () => playChord('C', 'minor', false)),
-      button('Hear the chord again', () => showMystery(), true),
+      button('Hear the chord again', () => {
+        if (revealed) revealChord();
+        playMystery();
+      }, true),
     );
-    showMystery();
+    playMystery();
     cleanup = () => keyboard.destroy();
   }
 

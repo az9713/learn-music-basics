@@ -33,9 +33,10 @@ export function sanitize(raw) {
   if (raw.lessons && typeof raw.lessons === 'object') {
     Object.entries(raw.lessons).forEach(([id, row]) => {
       if (!/^(?:[1-9]|1[0-4])$/.test(id) || !row || typeof row !== 'object') return;
+      const best = num(row.best, 100);
       data.lessons[id] = {
-        completed: Boolean(row.completed),
-        best: num(row.best, 100),
+        completed: best >= 50,
+        best,
         last: num(row.last, 100),
         attempts: num(row.attempts, 100000),
       };
@@ -80,9 +81,9 @@ export function saveProgress(data) {
 export function recordLesson(data, id, percent) {
   const key = String(id);
   const prev = data.lessons[key] || { completed: false, best: 0, last: 0, attempts: 0 };
-  prev.completed = true;
   prev.last = percent;
   prev.best = Math.max(prev.best || 0, percent);
+  prev.completed = prev.best >= 50;
   prev.attempts += 1;
   data.lessons[key] = prev;
   return saveProgress(data);

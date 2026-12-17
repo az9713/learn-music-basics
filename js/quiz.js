@@ -5,10 +5,15 @@ import { gradeQuiz, spellMidi } from './theory.js';
 export function mountQuiz(container, lesson, onDone) {
   const root = el('div', { class: 'quiz', dataset: { testid: 'quiz' } });
   const count = el('p', { class: 'eyebrow', dataset: { testid: 'quiz-count' } });
-  const prompt = el('h3', { id: 'quiz-prompt' });
+  const prompt = el('h3', { id: 'quiz-prompt', tabindex: '-1' });
   const staffBox = el('div', { class: 'staff-scroll', dataset: { testid: 'quiz-staff' } });
   const choices = el('div', { class: 'choice-list', role: 'group', 'aria-labelledby': 'quiz-prompt' });
-  const feedback = el('p', { class: 'feedback', role: 'status', dataset: { testid: 'quiz-feedback' } });
+  const feedback = el('p', {
+    class: 'feedback',
+    role: 'status',
+    tabindex: '-1',
+    dataset: { testid: 'quiz-feedback' },
+  });
   const score = el('div', { class: 'score-panel', dataset: { testid: 'quiz-score' } });
   const actions = el('div', { class: 'button-row', dataset: { testid: 'quiz-actions' } });
   root.append(
@@ -28,7 +33,7 @@ export function mountQuiz(container, lesson, onDone) {
   let locked = false;
   let finished = false;
 
-  function renderQuestion() {
+  function renderQuestion(moveFocus) {
     const question = lesson.quiz[index];
     locked = false;
     finished = false;
@@ -59,6 +64,7 @@ export function mountQuiz(container, lesson, onDone) {
       });
       choices.append(button);
     });
+    if (moveFocus) prompt.focus();
   }
 
   function answer(choiceIndex) {
@@ -103,6 +109,7 @@ export function mountQuiz(container, lesson, onDone) {
         actions.append(el('a', { class: 'btn btn-ghost', href: '#/ear', text: 'Practice your ear' }));
       }
       finished = true;
+      setTimeout(() => feedback.focus(), 0);
     } else {
       feedback.textContent = `${verdict} ${question.explain}`;
       actions.append(el('button', {
@@ -110,8 +117,9 @@ export function mountQuiz(container, lesson, onDone) {
         class: 'btn btn-primary',
         text: 'Next question',
         dataset: { testid: 'quiz-next' },
-        on: { click: () => { index += 1; renderQuestion(); } },
+        on: { click: () => { index += 1; renderQuestion(true); } },
       }));
+      setTimeout(() => feedback.focus(), 0);
     }
   }
 
