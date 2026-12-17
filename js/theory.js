@@ -109,6 +109,22 @@ export function label(midi, spell = 'sharp') {
   return formatSpelled(SHARP_LETTER[pc], SHARP_ACC[pc], octave);
 }
 
+const INTERVAL_LETTER_STEPS = {
+  1: 1, 2: 1, 3: 2, 4: 2, 5: 3, 6: 4, 7: 4, 8: 5, 9: 5, 10: 6, 11: 6, 12: 7,
+};
+
+export function spellIntervalUpper(fromMidi, semitones) {
+  const steps = INTERVAL_LETTER_STEPS[semitones];
+  if (steps == null) throw new Error(`No spelling for ${semitones} semitones`);
+  const lower = spellMidi(fromMidi, 'sharp');
+  const letter = LETTERS[(LETTERS.indexOf(lower.letter) + steps) % 7];
+  return chooseSpelling(letter, fromMidi + semitones);
+}
+
+export function indefiniteArticle(phrase) {
+  return /^[aeiou]/i.test(String(phrase).trim()) ? 'an' : 'a';
+}
+
 export function parseTonic(name) {
   const clean = String(name).trim().replace('♯', '#').replace('♭', 'b');
   const letter = clean[0] ? clean[0].toUpperCase() : '';

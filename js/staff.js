@@ -110,13 +110,15 @@ export function mountStaff(container, options = {}) {
   const slot = notes.length > 8 ? 40 : 56;
   const width = Math.max(280, noteStart + Math.max(1, notes.length) * slot + 28);
 
+  const interactive = notes.some((note) => note.onPick);
   const svg = svgEl('svg', {
     viewBox: `0 0 ${width} ${height}`,
     class: 'staff',
-    role: 'img',
-    'aria-hidden': options.hideFromAt ? 'true' : 'false',
+    role: interactive ? 'group' : 'img',
   });
-  if (!options.hideFromAt && options.label) svg.setAttribute('aria-label', options.label);
+  if (!interactive && options.hideFromAt) svg.setAttribute('aria-hidden', 'true');
+  if (interactive) svg.setAttribute('aria-label', options.label || 'Staff');
+  else if (!options.hideFromAt && options.label) svg.setAttribute('aria-label', options.label);
 
   for (let line = 0; line < 5; line += 1) {
     const y = yOf(line * 2);

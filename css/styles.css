@@ -61,7 +61,7 @@
   --ivory: #1a2332;
   --muted: #3e4c5e;
   --line: #c5d0da;
-  --copper: #c56a2d;
+  --copper: #9f5927;
   --glass: #1f6f78;
   --focus: #1a2332;
   --moss: #0f6b45;
@@ -416,8 +416,8 @@ select {
 
 .piano {
   position: relative;
-  min-width: 680px;
-  height: 220px;
+  min-width: 46rem;
+  height: 14rem;
   user-select: none;
   touch-action: none;
 }
@@ -464,7 +464,11 @@ select {
 .key.white .key-name { font-size: 0.82rem; }
 
 .key.black .key-name,
-.key.black kbd { font-size: 0.62rem; line-height: 1.15; }
+.key.black kbd {
+  font-size: 0.62rem;
+  line-height: 1.15;
+  white-space: nowrap;
+}
 
 kbd {
   font-family: "Atkinson Hyperlegible", sans-serif;

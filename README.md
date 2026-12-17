@@ -44,6 +44,8 @@ Playwright is not part of the site. Point `NODE_PATH` at a folder that contains 
 NODE_PATH=/tmp/pw/node_modules node tests/check.mjs
 ```
 
+Screenshots and logs go to `test-artifacts/` in this folder. Set `NIGHTSTAFF_ARTIFACTS` to write them somewhere else.
+
 `node tests/check.mjs --unit-only` runs the theory checks without a browser.
 
 ## Project structure
