@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Nightstaff is a beginner music course: lessons, ear training, and a playable keyboard.">
+  <meta name="theme-color" content="#1a2332">
+  <title>Nightstaff</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="favicon.ico" sizes="any">
+  <link rel="stylesheet" href="css/styles.css">
+  <script>
+    try {
+      var raw = localStorage.getItem('nightstaff-progress-v1');
+      var theme = 'dark';
+      if (raw) {
+        var data = JSON.parse(raw);
+        if (data && (data.theme === 'light' || data.theme === 'dark')) theme = data.theme;
+      }
+      document.documentElement.setAttribute('data-theme', theme);
+    } catch (e) {
+      document.documentElement.setAttribute('data-theme', 'dark');
+    }
+  </script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="top">
+    <a class="brand" href="#/">
+      <svg class="mark" viewBox="0 0 32 32" width="28" height="28" aria-hidden="true">
+        <circle cx="9" cy="24" r="5.2" fill="currentColor"></circle>
+        <rect x="13.2" y="5" width="2.4" height="19" rx="0.6" fill="currentColor"></rect>
+        <path d="M15.6 5.4c7 1.2 11 4.2 11 8.2 0 2.2-1.6 3.2-3.4 2.4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"></path>
+      </svg>
+      <span>Nightstaff</span>
+    </a>
+    <nav class="nav" aria-label="Primary">
+      <a href="#/" data-nav="path">Path</a>
+      <a href="#/ear" data-nav="ear">Ear</a>
+      <a href="#/keyboard" data-nav="keyboard">Keyboard</a>
+    </nav>
+    <div class="top-actions">
+      <button type="button" id="sound-btn" data-testid="sound-btn">Turn sound on</button>
+      <button type="button" id="theme-btn" data-testid="theme-toggle" aria-pressed="false">Light theme</button>
+    </div>
+  </header>
+  <main id="main" tabindex="-1">
+    <p>Loading the course…</p>
+  </main>
+  <footer class="foot">
+    <p>Sound is made in this browser. Nothing you play is recorded or sent anywhere.</p>
+  </footer>
+  <noscript>
+    <p class="noscript">Nightstaff needs JavaScript to show the lessons, the keyboard, and the ear exercises.</p>
+  </noscript>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
